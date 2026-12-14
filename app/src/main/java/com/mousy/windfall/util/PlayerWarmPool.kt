@@ -2,7 +2,6 @@ package com.mousy.windfall.util
 
 import android.content.Context
 import android.net.Uri
-import android.util.LruCache
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -94,24 +93,4 @@ object PlayerWarmPool {
         warm.values.forEach { it.release() }
         warm.clear()
     }
-}
-
-/**
- * Session-only "resume where I left off" per video. In-memory on purpose: app restarts are
- * supposed to feel brand new (fresh shuffle), so playback positions aren't persisted either.
- */
-object VideoPositionMemory {
-    private const val NEAR_END_MS = 1_500L
-    private val positions = LruCache<String, Long>(64)
-
-    fun store(key: String, positionMs: Long, durationMs: Long) {
-        when {
-            positionMs <= 0L -> positions.remove(key)
-            // Finished (or as good as): next open should restart from the top.
-            durationMs > 0L && positionMs >= durationMs - NEAR_END_MS -> positions.remove(key)
-            else -> positions.put(key, positionMs)
-        }
-    }
-
-    fun recall(key: String): Long = positions.get(key) ?: 0L
 }

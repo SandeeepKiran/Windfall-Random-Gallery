@@ -110,6 +110,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     private val _recentSeed = MutableStateFlow(newShuffleSeed())
 
     /**
+     * Favourites follow the gallery's seed (null) until the Favourites tab is tapped again while
+     * on it, which deals Favourites alone. The next gallery shuffle puts them back on its seed.
+     */
+    private val _favSeed = MutableStateFlow<Long?>(null)
+
+    /**
      * Favourite ids frozen at shuffle time. The gallery's favourite-boosted draw reads THIS
      * set, not the live one, so tapping a heart never re-deals the page you're looking at —
      * the boost only updates on the next real shuffle.
@@ -180,9 +186,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         ) { media, favs, deleted, folders, globalFavs ->
             LibrarySources(media, favs, deleted, folders, globalFavs)
         },
-        combine(_shuffleSeed, _recentSeed, _albumOpen, _albumSeed, _boostFavIds) {
-                seed, recentSeed, album, albumSeed, boost ->
-            SampleInputs(seed, recentSeed, album, albumSeed, boost)
+        combine(
+            combine(_shuffleSeed, _favSeed) { seed, favSeed -> seed to favSeed },
+            _recentSeed,
+            _albumOpen,
+            _albumSeed,
+            _boostFavIds,
+        ) { (seed, favSeed), recentSeed, album, albumSeed, boost ->
+            SampleInputs(seed, recentSeed, album, albumSeed, boost, favSeed ?: seed)
         },
     ) { inputs, sources, sample ->
         buildLibraryState(inputs, sources, sample)
@@ -585,6 +596,16 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (reDeal) shuffleRecent()
             }
+            AppTab.FAV -> {
+                // Same rule again: re-tapping Favourites while on it deals Favourites afresh.
+                val reDeal = _shellUi.value.tab == AppTab.FAV && !_viewerUi.value.open
+                closeViewerState()
+                _albumOpen.value = null
+                _shellUi.update {
+                    it.copy(tab = AppTab.FAV, selectMode = false, selectedKeys = emptySet())
+                }
+                if (reDeal) shuffleFavourites()
+            }
             else -> {
                 closeViewerState()
                 if (tab != AppTab.ALBUM) _albumOpen.value = null
@@ -663,11 +684,22 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     fun shuffleGrid() {
         _boostFavIds.value = _settings.value.favIds
+        _favSeed.value = null
         _shuffleSeed.value = newShuffleSeed()
         // The Gallery and Favourites decks re-deal on the new seed, so nothing of their new
         // orders has been seen yet. Recent keeps its own order, and so its frontier.
         frontiers = frontiers.filterKeys { it == AppTab.RECENT }
         setCursor(AppTab.GALLERY, 0)
+    }
+
+    /**
+     * Re-tapping Favourites: a new order for Favourites alone, from page one. Also picks up
+     * favourites added since the last deal. The Gallery keeps its order.
+     */
+    fun shuffleFavourites() {
+        _favSeed.value = newShuffleSeed()
+        frontiers = frontiers - AppTab.FAV
+        setCursor(AppTab.FAV, 0)
     }
 
     /** Recent's Shuffle button: a brand-new random order for Recent alone, from page one. */
@@ -1725,8 +1757,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         // Favourites have no natural order, so they follow the gallery's shuffle. Held still
         // the same way, so hearting a photo elsewhere doesn't re-deal the Favourites pages.
         val shuffledFavourites =
-            favouritesDeck.arrange(favourites, sample.seed, frontierFor(AppTab.FAV)) { pool ->
-                seededSample(pool, sample.seed, pool.size)
+            favouritesDeck.arrange(favourites, sample.favSeed, frontierFor(AppTab.FAV)) { pool ->
+                seededSample(pool, sample.favSeed, pool.size)
             }
 
         val recentWindow = inputs.recentWindow
@@ -1912,6 +1944,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val albumOpen: String?,
         val albumSeed: Long?,
         val boostIds: Set<String> = emptySet(),
+        val favSeed: Long = seed,
     )
 
     private data class LibraryState(

@@ -15,8 +15,8 @@ android {
         minSdk = 30
         targetSdk = 36
         // Raise both with every build that leaves this laptop (phone installs, GitHub releases).
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.5.1"
 
         vectorDrawables {
             useSupportLibrary = true

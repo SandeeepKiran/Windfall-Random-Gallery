@@ -261,3 +261,26 @@ or another app, not by random download file names. Controls that hide after abou
       as Back. Checked on the emulator at 2560 × 1600 / 320 dpi: rail shown, 6 columns, Right, Page Down, Up and the
       wheel each moved one item.
 - [x] Version 1.5.0 (versionCode 9). 1.4.1 and 1.4.2 were test builds only (never released). Unit tests 96/96; detekt passes.
+# Version 1.5.1 — Dec 14, 2026 (feedback from daily use)
+
+- [x] **Back needed two presses to leave the viewer.** Since 1.5.0 the viewer holds the keyboard
+      focus (for Space and the arrow keys). Without predictive back (Android 12 and older) Back
+      arrives as a key event, and Compose turns an unhandled Back into "move the focus out"
+      (`FocusDirection.Exit`), which used up the first press. The app root now takes Back in
+      `onPreviewKeyEvent` while something is open and calls `handleSystemBack()`.
+      Note: on Android 11 and older, the OS itself also needs a second edge swipe in immersive mode
+      (the first one only shows the bars). That part is not app code.
+- [x] **Removed the brightness/volume drag on videos** (owner's choice). A slow up/down swipe for
+      the next video was taken as brightness or volume. Up/down on a video now follows the photo
+      rule: any up/down swipe past the distance or speed limit changes item (or deletes, if on).
+- [x] **Fast swipes away from a video sometimes jumped back to it.** The pager reports each settled
+      page to the ViewModel, and the new index comes back a few frames later. After two quick swipes
+      the first report came back while the pager was already on the second page; the "ViewModel
+      moved" effect took it for a slideshow step and animated back. The viewer now remembers the pages
+      it reported and ignores their echoes.
+- [x] **A video you swipe back to starts from 0** (owner's choice). `VideoPositionMemory` is gone.
+      Home and return still resume (the saved position lives only while the page stays settled).
+- [x] **Re-tapping Favourites deals Favourites again**, like Gallery and Recent. Favourites get their
+      own seed (`_favSeed`) until the next Gallery shuffle puts them back on the Gallery's seed.
+- [x] Version 1.5.1 (versionCode 10). Not built in this session (no Android SDK in the cloud
+      container): CI on the PR runs detekt, unit tests and the debug build. Not yet tested on a device.
