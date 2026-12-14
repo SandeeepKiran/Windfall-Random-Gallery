@@ -25,9 +25,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.mousy.windfall.ui.components.pageDirection
 import androidx.compose.foundation.layout.Box
@@ -314,6 +316,16 @@ fun GalleryApp(
             .fillMaxSize()
             .focusRequester(appFocus)
             .focusable()
+            .onPreviewKeyEvent { event ->
+                // Without predictive back (Android 12 and older) Back comes as a key event. While
+                // the viewer holds the keyboard focus, Compose spent the first Back on moving that
+                // focus out, so it took two presses to leave the viewer. Back is handled here.
+                if (event.key != Key.Back || !backEnabled) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) {
+                    viewModel.handleSystemBack()
+                }
+                true
+            }
             .onKeyEvent { event ->
                 val direction = event.key.pageDirection()
                 val gridShown = gridTab && !state.viewerOpen && !wall.wallOpen

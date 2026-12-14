@@ -6,12 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import android.app.Activity
-import android.content.Context
 import android.graphics.BitmapFactory
-import android.media.AudioManager
 import android.media.MediaMetadataRetriever
-import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +22,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -47,7 +42,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -110,7 +104,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -133,7 +126,6 @@ import com.mousy.windfall.data.model.SlideshowSpeeds
 import com.mousy.windfall.ui.theme.FavouriteHeart
 import com.mousy.windfall.util.GalleryHaptics
 import com.mousy.windfall.util.PlayerWarmPool
-import com.mousy.windfall.util.VideoPositionMemory
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -239,18 +231,8 @@ fun FullscreenViewer(
     }
 
     // Players prewarmed for neighbours die with the viewer.
-    val activity = LocalActivity.current
     DisposableEffect(Unit) {
-        onDispose {
-            PlayerWarmPool.releaseAll()
-            // The video brightness gesture overrides the whole window; hand brightness back to
-            // the system on the way out, or the gallery stayed at the video's level.
-            activity?.window?.let { window ->
-                window.attributes = window.attributes.apply {
-                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
-            }
-        }
+        onDispose { PlayerWarmPool.releaseAll() }
     }
 
     // Auto-hide chrome after inactivity while visible
@@ -305,15 +287,38 @@ fun FullscreenViewer(
         val latestIndex by rememberUpdatedState(index)
         val latestJumpTo by rememberUpdatedState(onJumpTo)
 
+        // Pages the pager reported that the ViewModel has not sent back yet. A report comes
+        // back as a new index a few frames later. After two quick swipes the first report came
+        // back while the pager already sat on the second page, and the effect below took it
+        // for a ViewModel move: the pager went back to the first page (often the video).
+        val reportedPages = remember { ArrayDeque<Int>() }
+        var reportedForCount by remember { mutableIntStateOf(count) }
+
         // Pager → ViewModel: report where a user swipe settled.
         LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.settledPage }.collect { page ->
-                if (page != latestIndex) latestJumpTo(page)
+                if (page != latestIndex) {
+                    if (reportedPages.size >= MAX_PENDING_REPORTS) reportedPages.removeFirst()
+                    reportedPages.addLast(page)
+                    latestJumpTo(page)
+                }
             }
         }
         // ViewModel → pager: slideshow advances and delete-shifts move the pager.
         LaunchedEffect(index, count) {
             if (count <= 0) return@LaunchedEffect
+            // A delete or a new list moves pages: old reports no longer mean the same item.
+            if (count != reportedForCount) {
+                reportedPages.clear()
+                reportedForCount = count
+            }
+            val echo = reportedPages.indexOf(index)
+            if (echo >= 0) {
+                // Our own report coming back: the pager is already past it.
+                repeat(echo + 1) { reportedPages.removeFirst() }
+                return@LaunchedEffect
+            }
+            reportedPages.clear()
             val page = index.coerceIn(0, count - 1)
             if (page != pagerState.currentPage && !pagerState.isScrollInProgress) {
                 // Wrap-around (last → first) shouldn't visibly rewind through every page.
@@ -797,7 +802,6 @@ private fun MediaPlayerSurface(
     onPlayingChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val activity = LocalActivity.current
     val view = LocalView.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var playing by remember(item.stableKey) { mutableStateOf(true) }
@@ -806,16 +810,14 @@ private fun MediaPlayerSurface(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
     var speedMenuOpenLocal by remember { mutableStateOf(false) }
-    // Gesture feedback: hold-for-2x, double-tap seek flash, brightness/volume level bar.
+    // Gesture feedback: hold-for-2x, double-tap seek flash.
     var holdSpeed by remember(item.stableKey) { mutableStateOf(false) }
     var seekFlash by remember { mutableIntStateOf(0) }
     var seekFlashNonce by remember { mutableIntStateOf(0) }
-    var levelKind by remember { mutableIntStateOf(0) } // 0 none, 1 brightness, 2 volume
-    var levelValue by remember { mutableFloatStateOf(0f) }
-    var levelNonce by remember { mutableIntStateOf(0) }
 
-    // Survives process death / activity recreation so playback resumes where it left off
-    // rather than restarting. (Rotation itself is handled in-process via configChanges.)
+    // Survives Home, process death and activity recreation, so playback resumes where it left
+    // off. (Rotation itself is handled in-process via configChanges.) It is dropped when the page
+    // is swiped away: a video you come back to starts from the beginning (1.5.1, owner's choice).
     var resumePositionMs by rememberSaveable(item.stableKey) { mutableStateOf(0L) }
     var resumePlayWhenReady by rememberSaveable(item.stableKey) { mutableStateOf(true) }
 
@@ -833,9 +835,7 @@ private fun MediaPlayerSurface(
     // already prepared (codec up, buffer filled) and renders its first frame immediately.
     LifecycleStartEffect(item.uri, item.stableKey, slideshowMode) {
         val exo = PlayerWarmPool.acquire(context, item.uri).apply {
-            val resume = if (resumePositionMs > 0L) resumePositionMs
-                else VideoPositionMemory.recall(item.stableKey)
-            if (resume > 0L) seekTo(resume)
+            if (resumePositionMs > 0L) seekTo(resumePositionMs)
             // Set these before play starts. A warm player is already prepared, so it plays
             // at once. The LaunchedEffects below set them one frame later: muted videos gave
             // a short burst of sound.
@@ -856,8 +856,6 @@ private fun MediaPlayerSurface(
         onStopOrDispose {
             resumePositionMs = exo.currentPosition.coerceAtLeast(0L)
             resumePlayWhenReady = exo.playWhenReady
-            // Coming back to this video later in the session resumes where it stopped.
-            VideoPositionMemory.store(item.stableKey, exo.currentPosition, exo.duration)
             exo.removeListener(listener)
             exo.release()
             if (player === exo) player = null
@@ -887,12 +885,6 @@ private fun MediaPlayerSurface(
         if (seekFlash != 0) {
             delay(600)
             seekFlash = 0
-        }
-    }
-    LaunchedEffect(levelNonce) {
-        if (levelKind != 0) {
-            delay(900)
-            levelKind = 0
         }
     }
 
@@ -971,62 +963,35 @@ private fun MediaPlayerSurface(
             }
             .pointerInput(item.stableKey, disableSwipeDelete) {
                 // One-finger drags are sorted by their first movement, as on photos (see
-                // ZoomableImageSurface): sideways belongs to the pager, up/down stays here. An
-                // up/down swipe quicker than FLICK_MAX_MS shows the next/previous item (or
-                // deletes, on an upward flick while swipe-to-delete is on); a slower drag is
-                // brightness (left half) or media volume (right half).
-                val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                // ZoomableImageSurface): sideways belongs to the pager, up/down stays here and
+                // shows the next/previous item (or deletes, on an upward swipe while
+                // swipe-to-delete is on). Up/down drags no longer set brightness or volume (1.5.1):
+                // a slow swipe for the next video was taken as a brightness or volume change.
                 val decideAfter = viewConfiguration.touchSlop * DIRECTION_DECIDE_FRACTION
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    awaitFirstDown(requireUnconsumed = false)
                     var totalPan = Offset.Zero
                     var vertical: Boolean? = null
+                    var multipoint = false
                     val velocity = VelocityTracker()
-                    var adjusting = 0 // 0 none, 1 brightness, 2 volume
-                    var lastUptime = down.uptimeMillis
-                    val startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val startBrightness = windowBrightness(activity)
                     do {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
-                        if (pressed.size == 1) {
+                        if (pressed.size >= 2) multipoint = true
+                        if (pressed.size == 1 && !multipoint) {
                             val change = pressed.first()
-                            lastUptime = change.uptimeMillis
                             totalPan += change.positionChange()
                             velocity.addPosition(change.uptimeMillis, change.position)
                             if (vertical == null && totalPan.getDistance() > decideAfter) {
                                 vertical = abs(totalPan.y) > abs(totalPan.x)
                             }
-                            if (vertical != true) continue
                             // Kept from the pager, which would otherwise start a sideways drag.
-                            change.consume()
-                            val slowDrag = change.uptimeMillis - down.uptimeMillis > FLICK_MAX_MS
-                            if (adjusting == 0 && slowDrag && abs(totalPan.y) > 60f) {
-                                adjusting = if (down.position.x < size.width / 2f) 1 else 2
-                            }
-                            if (adjusting != 0) {
-                                val frac = -totalPan.y / (size.height * 0.8f)
-                                if (adjusting == 2) {
-                                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                    val v = (startVolume + frac * max).roundToInt().coerceIn(0, max)
-                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                                    levelKind = 2
-                                    levelValue = if (max > 0) v.toFloat() / max else 0f
-                                    levelNonce++
-                                } else {
-                                    val b = (startBrightness + frac).coerceIn(0.05f, 1f)
-                                    setWindowBrightness(activity, b)
-                                    levelKind = 1
-                                    levelValue = b
-                                    levelNonce++
-                                }
-                            }
+                            if (vertical == true) change.consume()
                         }
                     } while (event.changes.any { it.pressed })
-                    if (adjusting == 0 && vertical == true) {
-                        val quickFlick = lastUptime - down.uptimeMillis <= FLICK_MAX_MS
+                    if (vertical == true && !multipoint) {
                         val dy = totalPan.y
-                        if (quickFlick && isNavigationSwipe(dy, velocity.calculateVelocity().y)) {
+                        if (isNavigationSwipe(dy, velocity.calculateVelocity().y)) {
                             when {
                                 // Flick-to-delete keeps priority while it's switched on.
                                 dy < 0 && !disableSwipeDelete -> onSwipeUpDelete()
@@ -1099,43 +1064,6 @@ private fun MediaPlayerSurface(
                 )
             }
         }
-        if (levelKind != 0) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .align(if (levelKind == 1) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 20.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(10.dp),
-                ) {
-                    Icon(
-                        if (levelKind == 1) Icons.Default.LightMode else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .width(4.dp)
-                            .height(96.dp)
-                            .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp)),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .fillMaxHeight(levelValue.coerceIn(0.02f, 1f))
-                                .background(Color.White, RoundedCornerShape(2.dp)),
-                        )
-                    }
-                }
-            }
-        }
-
         // M3 tonal media control bar — slides down and fades in step with the tab bar
         AnimatedVisibility(
             visible = controlsVisible,
@@ -1397,6 +1325,9 @@ private fun sampleSizeFor(width: Int, height: Int, target: Int): Int {
 }
 
 private const val SEEK_STEP_MS = 10_000L
+
+/** The pager reports at most this many settled pages before the ViewModel answers. */
+private const val MAX_PENDING_REPORTS = 8
 private const val HOLD_SPEED = 2f
 
 /**
@@ -1404,9 +1335,6 @@ private const val HOLD_SPEED = 2f
  * enough that an up/down swipe is claimed before the pager would start a sideways drag.
  */
 private const val DIRECTION_DECIDE_FRACTION = 0.6f
-
-/** On a video, an up/down swipe quicker than this changes item; a slower drag adjusts brightness or volume. */
-private const val FLICK_MAX_MS = 300L
 
 /** An up/down swipe changes item after this distance, or a shorter one moving this fast. */
 private val NAV_SWIPE_DISTANCE = 56.dp
@@ -1422,17 +1350,6 @@ private val PLAYBACK_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 private fun formatSpeed(speed: Float): String =
     if (speed % 1f == 0f) "${speed.toInt()}×" else "${speed}×"
-
-private fun windowBrightness(activity: Activity?): Float {
-    val current = activity?.window?.attributes?.screenBrightness ?: return 0.6f
-    // BRIGHTNESS_OVERRIDE_NONE is -1 (system-controlled): start from a sensible midpoint.
-    return if (current in 0f..1f) current else 0.6f
-}
-
-private fun setWindowBrightness(activity: Activity?, value: Float) {
-    val window = activity?.window ?: return
-    window.attributes = window.attributes.apply { screenBrightness = value }
-}
 
 private fun formatMs(ms: Long): String {
     if (ms <= 0L) return "0:00"

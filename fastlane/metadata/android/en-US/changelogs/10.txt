@@ -1,0 +1,6 @@
+1.5.1
+• Back leaves the viewer in one press.
+• Up/down swipes on a video always change the item. The brightness and volume drag is gone.
+• Fast swipes away from a video no longer jump back to it.
+• A video you swipe back to starts from the beginning.
+• Tap the Favourites tab again to deal your favourites in a new order.

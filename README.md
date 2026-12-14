@@ -99,7 +99,7 @@ becomes a random set drawn from its date window.
 | Pinch | Grid | Change columns (1–6), continuously — one pinch can cross several steps |
 | Tap | Fullscreen viewer / slideshow | Toggle chrome (top bar **and** bottom tabs) |
 | Swipe L/R | Viewer | Previous / next item |
-| Swipe up / down | Viewer | Next / previous item. On a video only a quick swipe does this; a slower drag sets brightness (left half) or volume (right half) |
+| Swipe up / down | Viewer | Next / previous item (photos and videos alike) |
 | Swipe up | Viewer, with "swipe up to delete" on | Move to Android's trash after Android's confirmation (instead of the next item) |
 
 ### Tablets, Chromebooks and keyboard + mouse
@@ -418,8 +418,8 @@ removed, which made swipe-back show pages you'd never seen. Instead:
 
 Only the Shuffle button (or re-tapping Gallery) and a fresh app launch change the order.
 Favourites and Recent (in swipe mode) are held still the same way. Favourites follow the
-Gallery's Shuffle; Recent has its own order and its own Shuffle button, so shuffling one never
-changes the other's pages. `app/src/test` has the rules as unit tests.
+Gallery's Shuffle; re-tapping the Favourites tab deals Favourites alone. Recent has its own order
+and its own Shuffle button (or re-tap Recent), so shuffling one never changes the other's pages. `app/src/test` has the rules as unit tests.
 
 The seed of the *next launch* is chosen during this session, which is what lets its first page be
 decoded in advance, so a cold start lands on thumbnails rather than an empty grid.
