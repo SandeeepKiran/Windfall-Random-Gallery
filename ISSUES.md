@@ -284,3 +284,13 @@ or another app, not by random download file names. Controls that hide after abou
       own seed (`_favSeed`) until the next Gallery shuffle puts them back on the Gallery's seed.
 - [x] Version 1.5.1 (versionCode 10). Not built in this session (no Android SDK in the cloud
       container): CI on the PR runs detekt, unit tests and the debug build. Not yet tested on a device.
+# Version 1.5.2 — Dec 15, 2026
+
+- [x] **Favourites filter showed one or a few items.** Changing the type filter (e.g. All media to
+      Videos) or the date window kept the tab's page cursor. A few pages into the long list, the cursor
+      was past the end of the short one, and the swipe grid clamped it to the last item, so only one
+      video (or the last few) showed. All media looked fine because the list did not shrink. Filter
+      changes on Favourites and Recent (type, date window, Favourites "All folders") now go back to
+      page one (`backToFirstPage`).
+- [x] Version 1.5.2 (versionCode 11). Not built in the cloud container: CI on the PR runs detekt,
+      unit tests and the debug build. Not yet tested on a device.
