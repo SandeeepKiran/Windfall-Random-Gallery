@@ -1,0 +1,2 @@
+1.5.2
+• Favourites: picking Videos (or any other filter) now shows all of them again, not just one or a few. Recent had the same fault and is fixed too.

@@ -378,6 +378,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleShowAllFavourites() {
         persistSettings { it.copy(showAllFavourites = !it.showAllFavourites) }
+        backToFirstPage(AppTab.FAV)
         viewModelScope.launch { refreshGlobalFavourites() }
     }
 
@@ -1237,25 +1238,42 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Favourites date window (independent of Recents). */
-    fun setFavWindow(window: FavWindow) = persistSettings { s ->
-        s.copy(favWindow = FavWindow.normalize(window))
+    fun setFavWindow(window: FavWindow) {
+        persistSettings { s -> s.copy(favWindow = FavWindow.normalize(window)) }
+        backToFirstPage(AppTab.FAV)
     }
 
     /** Recents date window (independent of Favourites). */
-    fun setRecentWindow(window: FavWindow) = persistSettings { s ->
-        val canonical = FavWindow.normalize(window)
-        s.copy(
-            recentWindow = canonical,
-            recentWindowDays = canonical.asRecentDays() ?: 365,
-        )
+    fun setRecentWindow(window: FavWindow) {
+        persistSettings { s ->
+            val canonical = FavWindow.normalize(window)
+            s.copy(
+                recentWindow = canonical,
+                recentWindowDays = canonical.asRecentDays() ?: 365,
+            )
+        }
+        backToFirstPage(AppTab.RECENT)
     }
 
     fun toggleFavType(key: String) {
         persistSettings { s -> s.copy(favTypes = toggleTypeFilter(s.favTypes, key)) }
+        backToFirstPage(AppTab.FAV)
     }
 
     fun toggleRecentType(key: String) {
         persistSettings { s -> s.copy(recentTypes = toggleTypeFilter(s.recentTypes, key)) }
+        backToFirstPage(AppTab.RECENT)
+    }
+
+    /**
+     * A filter change on Favourites or Recent gives that tab a different list, so its page
+     * position no longer means anything. Without this the cursor stayed where it was: a few
+     * pages into "All media", narrowing to Videos left it past the end of the shorter list, and
+     * the grid clamped it to the last item and showed one video (or just a few).
+     */
+    private fun backToFirstPage(tab: AppTab) {
+        frontiers = frontiers - tab
+        setCursor(tab, 0)
     }
 
     private fun toggleTypeFilter(ft: FileTypeFilter, key: String): FileTypeFilter {

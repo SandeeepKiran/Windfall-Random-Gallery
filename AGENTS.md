@@ -10,7 +10,7 @@ Rules and map for AI coding agents in this repo. Read this file first. It overri
 - Kotlin + Jetpack Compose + Material 3. Single module app `:app` plus `:baselineprofile`.
 - Package / applicationId: `com.mousy.windfall`. Debug builds: `com.mousy.windfall.debug`
   ("Windfall Gallery Debug").
-- Current version: **1.5.1 (versionCode 10)**, in `app/build.gradle.kts`.
+- Current version: **1.5.2 (versionCode 11)**, in `app/build.gradle.kts`.
 - minSdk 30 (Android 11), compile/target SDK 36, JVM target 17. Versions: `gradle/libs.versions.toml`.
 - Public repo, AGPL-3.0-or-later license (MIT up to 1.5.0), single contributor.
 
